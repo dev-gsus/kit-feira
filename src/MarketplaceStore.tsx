@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   ShoppingBag,
+  TicketPercent,
   X,
 } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -83,6 +84,9 @@ type OrderSnapshot = {
 type CreatedOrder = {
   order_id: string;
   total: number;
+  subtotal?: number;
+  discount_amount?: number;
+  coupon_code?: string;
   items: OrderSnapshot[];
 };
 
@@ -179,6 +183,7 @@ function buildWhatsAppMessage(order: CreatedOrder, form: CheckoutForm) {
     "",
     "MEU PEDIDO",
     items,
+    ...(order.discount_amount ? [`Subtotal: ${currency(order.subtotal ?? order.total + order.discount_amount)}`, `Cupom ${order.coupon_code}: -${currency(order.discount_amount)}`] : []),
     `Total: ${currency(order.total)}`,
     "",
     "ENTREGA",
@@ -261,6 +266,9 @@ export default function MarketplaceStore() {
   const [wheelError, setWheelError] = useState("");
   const [checkoutForm, setCheckoutForm] = useState<CheckoutForm>(initialCheckoutForm);
   const [checkoutError, setCheckoutError] = useState(savedCart.error);
+  const [couponCode, setCouponCode] = useState("");
+  const [couponPreview, setCouponPreview] = useState<{ discount_amount: number; total: number; code: string } | null>(null);
+  const [checkingCoupon, setCheckingCoupon] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [customerGreetingName, setCustomerGreetingName] = useState("");
   const [customerSession, setCustomerSession] = useState<Session | null>(null);
@@ -581,6 +589,7 @@ export default function MarketplaceStore() {
     () => cart.reduce((total, item) => total + item.kit.price * item.quantity, 0),
     [cart],
   );
+  useEffect(() => { setCouponPreview(null); }, [cartTotal]);
   const checkoutLoginHref = `${appPath("login")}?next=${encodeURIComponent(`${appPath()}?checkout=1`)}`;
   const cartProductCount = cart.length;
   const normalizedSearchTerm = normalizeSearchText(searchTerm.trim());
@@ -717,6 +726,30 @@ export default function MarketplaceStore() {
     setCheckoutOpen(true);
   }
 
+  async function applyCheckoutCoupon() {
+    if (!supabase || !couponCode.trim() || !customerSession) return;
+    setCheckingCoupon(true);
+    setCheckoutError("");
+    const { data, error } = await supabase.rpc("validate_marketplace_coupon", {
+      p_code: couponCode.trim(),
+      p_subtotal: Math.round(cartTotal * 100) / 100,
+    });
+    setCheckingCoupon(false);
+    if (error || !data || typeof data !== "object") {
+      setCouponPreview(null);
+      setCheckoutError(error?.message ?? "Não foi possível validar este cupom.");
+      return;
+    }
+    const result = data as { discount_amount?: number; total?: number; code?: string };
+    if (typeof result.discount_amount !== "number" || typeof result.total !== "number") {
+      setCouponPreview(null);
+      setCheckoutError("A resposta do cupom veio em um formato inválido.");
+      return;
+    }
+    setCouponCode(result.code ?? couponCode.trim().toUpperCase());
+    setCouponPreview({ discount_amount: result.discount_amount, total: result.total, code: result.code ?? couponCode.trim().toUpperCase() });
+  }
+
   async function submitCheckout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCheckoutError("");
@@ -741,7 +774,7 @@ export default function MarketplaceStore() {
     }
 
     setSubmitting(true);
-    const { data, error } = await supabase.rpc("create_marketplace_order", {
+    const { data, error } = await supabase.rpc("create_marketplace_order_with_coupon", {
       p_customer_name: checkoutForm.customerName.trim(),
       p_phone: digits(checkoutForm.phone),
       p_delivery_address: checkoutForm.address.trim(),
@@ -755,6 +788,7 @@ export default function MarketplaceStore() {
         kit_id: item.kit.id,
         quantity: item.quantity,
       })),
+      p_coupon_code: couponCode.trim() || null,
     });
     setSubmitting(false);
 
@@ -1111,7 +1145,12 @@ export default function MarketplaceStore() {
                     </article>
                   ))}
                 </div>
-                <div className="checkout-total"><span>Total do pedido</span><strong>{currency(cartTotal)}</strong></div>
+                <div className="checkout-coupon">
+                  <div className="checkout-coupon-heading"><TicketPercent size={17} /><div><strong>Tem um cupom?</strong><small>Cupons exclusivos e descontos da feira.</small></div></div>
+                  <div className="checkout-coupon-entry"><input value={couponCode} onChange={(event) => { setCouponCode(event.target.value.toUpperCase()); setCouponPreview(null); }} maxLength={32} placeholder="Digite seu código" aria-label="Código do cupom" /><button type="button" onClick={() => void applyCheckoutCoupon()} disabled={!couponCode.trim() || checkingCoupon}>{checkingCoupon ? <LoaderCircle className="spin" size={15} /> : "Aplicar"}</button></div>
+                  {couponPreview && <p className="checkout-coupon-applied"><Check size={14} /> {couponPreview.code} aplicado · desconto de {currency(couponPreview.discount_amount)} · total estimado {currency(couponPreview.total)}. O desconto será revalidado ao concluir.</p>}
+                </div>
+                <div className="checkout-total"><span>Total do pedido</span><strong>{couponPreview ? currency(couponPreview.total) : currency(cartTotal)}</strong></div>
                 <div className="checkout-divider"><span>ENTREGA E PAGAMENTO</span><ChevronDown size={15} /></div>
                 <form className="checkout-form" onSubmit={(event) => void submitCheckout(event)}>
                   <label>

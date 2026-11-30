@@ -7,12 +7,14 @@ import {
   CircleAlert,
   ImagePlus,
   LoaderCircle,
+  MessageCircle,
   Megaphone,
   Pencil,
   Plus,
   ReceiptText,
   Search,
   ShoppingBag,
+  TicketPercent,
   Trash2,
   TrendingDown,
   TrendingUp,
@@ -79,6 +81,9 @@ type MarketplaceOrder = {
   payment_method: string;
   status: "pending" | "confirmed" | "preparing" | "delivered" | "cancelled";
   total: number;
+  subtotal: number;
+  discount_amount: number;
+  coupon_code: string;
   created_at: string;
   items: OrderItem[];
 };
@@ -163,6 +168,26 @@ type AdminDirectoryUser = {
   is_admin: boolean;
 };
 
+type MarketplaceCoupon = {
+  id: string;
+  code: string;
+  description: string;
+  customer_id: string | null;
+  discount_type: "percent" | "fixed";
+  discount_value: number;
+  max_discount: number | null;
+  minimum_order: number;
+  starts_at: string;
+  expires_at: string | null;
+  max_redemptions: number | null;
+  per_customer_limit: number;
+  redemption_count: number;
+  is_active: boolean;
+  created_at: string;
+};
+
+type CouponForm = Omit<MarketplaceCoupon, "id" | "redemption_count" | "created_at">;
+
 type Supplier = {
   id: string;
   name: string;
@@ -226,7 +251,7 @@ type AnnouncementForm = {
   unit: string;
 };
 
-type AdminSection = "overview" | "kits" | "orders" | "customers" | "suppliers" | "users" | "announcements" | "costs" | "wheel";
+type AdminSection = "overview" | "kits" | "orders" | "customers" | "suppliers" | "users" | "announcements" | "costs" | "wheel" | "coupons";
 export type MarketplaceAdminSection = AdminSection;
 type MarketplaceAdminProps = {
   compact?: boolean;
@@ -250,6 +275,17 @@ const sectionHeading: Record<AdminSection, { title: string; description: string 
   announcements: { title: "Recados da feira", description: "Crie e publique chamadas de preço na loja." },
   costs: { title: "Custos de compra", description: "Registre compras e compare o preço dos insumos." },
   wheel: { title: "Roleta da sorte", description: "Cadastre prêmios e as chances relativas de cada um." },
+  coupons: { title: "Cupons e benefícios", description: "Crie descontos e envie benefícios para clientes específicos." },
+};
+
+const emptyCouponForm = (): CouponForm => {
+  const now = new Date();
+  const startsAt = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+  return {
+    code: "", description: "", customer_id: null, discount_type: "percent", discount_value: 10,
+    max_discount: null, minimum_order: 0, starts_at: startsAt,
+    expires_at: null, max_redemptions: null, per_customer_limit: 1, is_active: true,
+  };
 };
 
 const orderStatuses: MarketplaceOrder["status"][] = [
@@ -428,6 +464,15 @@ export default function MarketplaceAdmin({
   const [customerPhoneDraft, setCustomerPhoneDraft] = useState("");
   const [directoryUsers, setDirectoryUsers] = useState<AdminDirectoryUser[]>([]);
   const [directoryLoading, setDirectoryLoading] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
+  const [couponSearch, setCouponSearch] = useState("");
+  const [coupons, setCoupons] = useState<MarketplaceCoupon[]>([]);
+  const [couponForm, setCouponForm] = useState<CouponForm>(emptyCouponForm);
+  const [editingCouponId, setEditingCouponId] = useState<string | null>(null);
+  const [couponSaving, setCouponSaving] = useState(false);
+  const [couponError, setCouponError] = useState("");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [productSearch, setProductSearch] = useState("");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierForm, setSupplierForm] = useState<SupplierForm>({ name: "", contact_name: "", phone: "", email: "", categories: "", notes: "", is_active: true });
   const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
@@ -460,6 +505,32 @@ export default function MarketplaceAdmin({
         .some((value) => value.toLocaleLowerCase("pt-BR").includes(search)),
     );
   }, [customerSearch, customers]);
+  const visibleDirectoryUsers = useMemo(() => {
+    const query = userSearch.trim().toLocaleLowerCase("pt-BR");
+    if (!query) return directoryUsers;
+    return directoryUsers.filter((user) =>
+      [user.full_name, user.email, user.phone, user.user_id, user.is_admin ? "administrador" : "cliente"]
+        .some((value) => value.toLocaleLowerCase("pt-BR").includes(query)),
+    );
+  }, [directoryUsers, userSearch]);
+  const visibleOrders = useMemo(() => {
+    const query = orderSearch.trim().toLocaleLowerCase("pt-BR");
+    if (!query) return orders;
+    return orders.filter((order) =>
+      [order.id, order.customer_name, order.phone, order.city, order.neighborhood, orderStatusLabels[order.status], ...order.items.map((item) => item.kit_name)]
+        .some((value) => value.toLocaleLowerCase("pt-BR").includes(query)),
+    );
+  }, [orders, orderSearch]);
+  const visibleKits = useMemo(() => {
+    const query = productSearch.trim().toLocaleLowerCase("pt-BR");
+    return query ? kits.filter((kit) => `${kit.name} ${kit.description} ${kit.contents}`.toLocaleLowerCase("pt-BR").includes(query)) : kits;
+  }, [kits, productSearch]);
+  const visibleCoupons = useMemo(() => {
+    const query = couponSearch.trim().toLocaleLowerCase("pt-BR");
+    if (!query) return coupons;
+    const assignedCustomer = new Map(directoryUsers.map((customer) => [customer.user_id, `${customer.full_name} ${customer.email}`]));
+    return coupons.filter((coupon) => `${coupon.code} ${coupon.description} ${assignedCustomer.get(coupon.customer_id ?? "") ?? "todos os clientes"}`.toLocaleLowerCase("pt-BR").includes(query));
+  }, [couponSearch, coupons, directoryUsers]);
 
   async function loadData() {
     if (!supabase) {
@@ -470,7 +541,7 @@ export default function MarketplaceAdmin({
 
     setLoading(true);
     setError("");
-    const orderFields = "id, customer_id, customer_name, phone, delivery_address, address_number, neighborhood, complement, postal_code, city, payment_method, status, total, created_at";
+    const orderFields = "id, customer_id, customer_name, phone, delivery_address, address_number, neighborhood, complement, postal_code, city, payment_method, status, total, subtotal, discount_amount, coupon_code, created_at";
     const [
       kitResult,
       recentOrderResult,
@@ -592,7 +663,19 @@ export default function MarketplaceAdmin({
   }, [section]);
 
   useEffect(() => {
-    if (!supabase || section !== "users") return;
+    if (!supabase || section !== "coupons") return;
+    let active = true;
+    setCouponError("");
+    void supabase.from("marketplace_coupons").select("*").order("created_at", { ascending: false }).then(({ data, error: loadError }) => {
+      if (!active) return;
+      if (loadError) setCouponError(`Não foi possível carregar os cupons: ${loadError.message}`);
+      else setCoupons((data ?? []) as MarketplaceCoupon[]);
+    });
+    return () => { active = false; };
+  }, [section]);
+
+  useEffect(() => {
+    if (!supabase || (section !== "users" && section !== "coupons")) return;
     let active = true;
     setDirectoryLoading(true);
     setCustomersError("");
@@ -648,6 +731,73 @@ export default function MarketplaceAdmin({
     setNotice(isAdmin ? `${user.email} agora é administrador.` : `Acesso administrativo removido de ${user.email}.`);
   }
 
+  async function deleteDirectoryUser(user: AdminDirectoryUser) {
+    if (!supabase || !window.confirm(`Excluir a conta ${user.email || user.full_name || user.user_id}? Esta ação também remove os dados da conta vinculados no Supabase.`)) return;
+    setCustomersError("");
+    const { error: deleteError } = await supabase.rpc("admin_delete_user", { p_user_id: user.user_id });
+    if (deleteError) { setCustomersError(`Não foi possível excluir o usuário: ${deleteError.message}`); return; }
+    setDirectoryUsers((current) => current.filter((item) => item.user_id !== user.user_id));
+    setCustomers((current) => current.filter((item) => item.user_id !== user.user_id));
+    setNotice(`Conta ${user.email || user.full_name} excluída.`);
+  }
+
+  async function saveCoupon(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    const code = couponForm.code.trim().toUpperCase().replace(/\s+/g, "-");
+    const value = Number(couponForm.discount_value);
+    if (!/^[A-Z0-9_-]{3,32}$/.test(code)) { setCouponError("Use um código de 3 a 32 caracteres: letras, números, hífen ou sublinhado."); return; }
+    if (!Number.isFinite(value) || value <= 0 || (couponForm.discount_type === "percent" && value > 100)) { setCouponError("Confira o valor do desconto; o percentual vai de 1 a 100."); return; }
+    setCouponSaving(true);
+    setCouponError("");
+    const values = {
+      code,
+      description: couponForm.description.trim(),
+      customer_id: couponForm.customer_id || null,
+      discount_type: couponForm.discount_type,
+      discount_value: value,
+      max_discount: couponForm.max_discount == null ? null : Number(couponForm.max_discount),
+      minimum_order: Number(couponForm.minimum_order) || 0,
+      starts_at: new Date(couponForm.starts_at).toISOString(),
+      expires_at: couponForm.expires_at ? new Date(couponForm.expires_at).toISOString() : null,
+      max_redemptions: couponForm.max_redemptions == null ? null : Number(couponForm.max_redemptions),
+      per_customer_limit: Number(couponForm.per_customer_limit) || 1,
+      is_active: couponForm.is_active,
+      updated_at: new Date().toISOString(),
+    };
+    const result = editingCouponId
+      ? await supabase.from("marketplace_coupons").update(values).eq("id", editingCouponId).select("*").single()
+      : await supabase.from("marketplace_coupons").insert(values).select("*").single();
+    setCouponSaving(false);
+    if (result.error) { setCouponError(`Não foi possível salvar o cupom: ${result.error.message}`); return; }
+    setCoupons((current) => [result.data as MarketplaceCoupon, ...current.filter((item) => item.id !== result.data.id)]);
+    setCouponForm(emptyCouponForm());
+    setEditingCouponId(null);
+    setNotice(editingCouponId ? `Cupom ${code} atualizado.` : `Cupom ${code} criado.`);
+  }
+
+  async function deleteCoupon(coupon: MarketplaceCoupon) {
+    if (!supabase || !window.confirm(`Excluir o cupom ${coupon.code}? O histórico de pedidos permanece salvo.`)) return;
+    const { error: deleteError } = await supabase.from("marketplace_coupons").delete().eq("id", coupon.id);
+    if (deleteError) { setCouponError(`Não foi possível excluir o cupom: ${deleteError.message}`); return; }
+    setCoupons((current) => current.filter((item) => item.id !== coupon.id));
+    setNotice(`Cupom ${coupon.code} excluído.`);
+  }
+
+  function editCoupon(coupon: MarketplaceCoupon) {
+    const localInput = (value: string | null) => value ? new Date(new Date(value).getTime() - new Date(value).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "";
+    setEditingCouponId(coupon.id);
+    setCouponForm({ ...coupon, starts_at: localInput(coupon.starts_at), expires_at: localInput(coupon.expires_at) || null });
+    setCouponError("");
+  }
+
+  function startCouponForCustomer(customerId: string) {
+    setCouponForm({ ...emptyCouponForm(), customer_id: customerId });
+    setEditingCouponId(null);
+    setCouponError("");
+    setSection("coupons");
+  }
+
   async function saveCustomerProfile(customer: CustomerSummary, fullName: string, phone: string) {
     if (!supabase) return;
     const { error: saveError } = await supabase.rpc("admin_update_customer_profile", {
@@ -687,7 +837,7 @@ export default function MarketplaceAdmin({
   }
 
   useEffect(() => {
-    if (section !== "customers" && section !== "orders") return;
+    if (section !== "customers" && section !== "orders" && section !== "coupons") return;
     if (!supabase) {
       setCustomersError("O banco de dados não está configurado neste ambiente.");
       return;
@@ -1015,7 +1165,7 @@ export default function MarketplaceAdmin({
     }
     setSavingOrderId(editingOrder.id);
     setError("");
-    const { error: saveError } = await supabase.rpc("admin_update_marketplace_order", {
+    const { error: saveError } = await supabase.rpc("admin_update_marketplace_order_with_discount", {
       p_order_id: editingOrder.id,
       p_order: orderPayload,
       p_items: items,
@@ -1031,6 +1181,17 @@ export default function MarketplaceAdmin({
     setOrderDraft(null);
     setNotice(`Pedido ${editingOrder.id.slice(0, 8).toUpperCase()} atualizado com sucesso.`);
     await loadData();
+  }
+
+  async function deleteMarketplaceOrder(order: MarketplaceOrder) {
+    if (!supabase || !window.confirm(`Excluir o pedido #${order.id.slice(0, 8).toUpperCase()} de ${order.customer_name}? Os itens vinculados também serão removidos.`)) return;
+    setSavingOrderId(order.id);
+    setCustomersError("");
+    const { error: deleteError } = await supabase.rpc("admin_delete_marketplace_order", { p_order_id: order.id });
+    setSavingOrderId(null);
+    if (deleteError) { setCustomersError(`Não foi possível excluir o pedido: ${deleteError.message}`); return; }
+    setOrders((current) => current.filter((item) => item.id !== order.id));
+    setNotice(`Pedido #${order.id.slice(0, 8).toUpperCase()} excluído.`);
   }
 
   async function linkOrderCustomer(order: MarketplaceOrder, nextCustomerId: string) {
@@ -1506,12 +1667,13 @@ export default function MarketplaceAdmin({
               <div className="marketplace-admin-toolbar">
                 <div><h2>Produtos e kits cadastrados</h2><p>Ocultar um produto mantém seu histórico de pedidos.</p></div>
               </div>
-              {kits.length ? (
+              <label className="marketplace-admin-search"><Search size={15} aria-hidden="true" /><input type="search" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="Buscar produto ou kit" aria-label="Buscar produtos" /></label>
+              {visibleKits.length ? (
                 <div className="marketplace-admin-table-wrap">
                   <table className="marketplace-admin-table">
                     <thead><tr><th>Produto</th><th>Tipo</th><th>Valor</th><th>Ordem</th><th>Status</th><th>Ações</th></tr></thead>
                     <tbody>
-                      {kits.map((kit) => (
+                      {visibleKits.map((kit) => (
                         <tr key={kit.id}>
                           <td>
                             {kit.image_url && <img src={kit.image_url} alt="" />}
@@ -1557,20 +1719,21 @@ export default function MarketplaceAdmin({
       {section === "orders" && (
         <div>
           <div className="marketplace-admin-toolbar">
-            <div><h2>Pedidos da loja</h2><p>Vincule pedidos antigos sem conta ao perfil correto do cliente.</p></div>
+            <div><h2>Pedidos da loja</h2><p>Edite o pedido inteiro, localize por cliente e acompanhe o status.</p></div>
           </div>
+          <label className="marketplace-admin-search"><Search size={15} aria-hidden="true" /><input type="search" value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Buscar número, cliente, endereço ou produto" aria-label="Buscar pedidos" /></label>
           {customersError && <div className="marketplace-admin-error"><CircleAlert size={15} /> {customersError}</div>}
-          {orders.length ? (
+          {visibleOrders.length ? (
             <div className="marketplace-admin-table-wrap">
               <table className="marketplace-admin-table">
                 <thead><tr><th>Pedido / itens</th><th>Cliente / entrega</th><th>Pagamento</th><th>Data</th><th>Total</th><th>Status</th></tr></thead>
                 <tbody>
-                  {orders.map((order) => (
+                  {visibleOrders.map((order) => (
                     <tr key={order.id}>
                       <td>
                         <strong>#{order.id.slice(0, 8).toUpperCase()}</strong>
                         <small>{order.items.map((item) => `${formatQuantity(item.quantity)} ${item.unit_label} · ${item.kit_name}`).join(", ")}</small>
-                        <button className="admin-secondary-button marketplace-order-edit" type="button" onClick={() => openOrderEditor(order)} disabled={savingOrderId === order.id}><Pencil size={13} /> Editar pedido</button>
+                        <div className="marketplace-product-actions"><button className="admin-secondary-button marketplace-order-edit" type="button" onClick={() => openOrderEditor(order)} disabled={savingOrderId === order.id}><Pencil size={13} /> Editar pedido</button><button className="icon-button icon-button-danger" type="button" onClick={() => void deleteMarketplaceOrder(order)} disabled={savingOrderId === order.id} aria-label={`Excluir pedido ${order.id.slice(0, 8)}`}><Trash2 size={14} /></button></div>
                       </td>
                       <td>
                         <strong>{order.customer_name}</strong>
@@ -1604,7 +1767,7 @@ export default function MarketplaceAdmin({
                       </td>
                       <td>{paymentLabels[order.payment_method] ?? order.payment_method}</td>
                       <td>{shortDateTime(order.created_at)}</td>
-                      <td><strong>{currency(order.total)}</strong></td>
+                      <td><strong>{currency(order.total)}</strong>{order.discount_amount > 0 && <small className="order-discount-note">Cupom {order.coupon_code} · −{currency(order.discount_amount)}</small>}</td>
                       <td>
                         <select
                           value={order.status}
@@ -1630,7 +1793,7 @@ export default function MarketplaceAdmin({
         <div>
           <div className="marketplace-admin-toolbar">
             <div><h2>Clientes Kit Feira</h2><p>Contas cadastradas, contato e histórico de compras.</p></div>
-            <div className="marketplace-product-actions"><a className="admin-secondary-button" href={appPath("login")} target="_blank" rel="noreferrer"><Plus size={13} /> Cadastrar conta</a><button type="button" className="admin-link-button" onClick={() => setCustomerReload((current) => current + 1)}>Atualizar lista <ArrowRight size={14} /></button></div>
+            <div className="marketplace-product-actions"><a className="admin-secondary-button" href={`${appPath("login")}?mode=signup`} target="_blank" rel="noreferrer"><Plus size={13} /> Cadastrar conta</a><button type="button" className="admin-link-button" onClick={() => setCustomerReload((current) => current + 1)}>Atualizar lista <ArrowRight size={14} /></button></div>
           </div>
           <div className="customer-crm-stats">
             <article><Users size={17} /><span>Clientes cadastrados</span><strong>{customers.length}</strong></article>
@@ -1670,7 +1833,7 @@ export default function MarketplaceAdmin({
                       <td><strong>{customer.order_count}</strong></td>
                       <td><strong>{currency(customer.purchase_total)}</strong></td>
                       <td>{customer.last_order_at ? shortDateTime(customer.last_order_at) : "Ainda sem pedidos"}</td>
-                      <td><button className="admin-secondary-button" type="button" onClick={() => { setEditingCustomer(customer); setCustomerNameDraft(customer.full_name); setCustomerPhoneDraft(customer.phone); setCustomersError(""); }}><Pencil size={12} /> Editar</button></td>
+                      <td><div className="marketplace-product-actions"><button className="admin-secondary-button" type="button" onClick={() => { setEditingCustomer(customer); setCustomerNameDraft(customer.full_name); setCustomerPhoneDraft(customer.phone); setCustomersError(""); }}><Pencil size={12} /> Editar</button><button className="admin-secondary-button benefit-button" type="button" onClick={() => startCouponForCustomer(customer.user_id)}><TicketPercent size={12} /> Dar desconto</button></div></td>
                     </tr>
                   ))}
                 </tbody>
@@ -1708,9 +1871,62 @@ export default function MarketplaceAdmin({
 
       {section === "users" && (
         <div>
-          <div className="marketplace-admin-toolbar"><div><h2>Usuários e acessos</h2><p>Clientes e administradores cadastrados no Authentication do Supabase.</p></div><a className="admin-secondary-button" href={appPath("login")} target="_blank" rel="noreferrer"><Plus size={13} /> Cadastrar conta</a></div>
+          <div className="marketplace-admin-toolbar"><div><h2>Usuários e acessos</h2><p>Pesquise contas, atualize cadastro, altere permissões ou remova usuários.</p></div><a className="admin-secondary-button" href={`${appPath("login")}?mode=signup`} target="_blank" rel="noreferrer"><Plus size={13} /> Novo usuário</a></div>
+          <label className="marketplace-admin-search"><Search size={15} aria-hidden="true" /><input type="search" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} placeholder="Buscar por nome, e-mail, telefone ou perfil" aria-label="Buscar usuários" /><span>{visibleDirectoryUsers.length} de {directoryUsers.length}</span></label>
           {customersError && <div className="marketplace-admin-error"><CircleAlert size={15} /> {customersError}</div>}
-          {directoryLoading ? <div className="admin-loading-inline"><LoaderCircle className="spin" size={17} /> Carregando usuários...</div> : directoryUsers.length ? <div className="marketplace-admin-table-wrap"><table className="marketplace-admin-table supplier-table"><thead><tr><th>Usuário</th><th>Contato</th><th>Cadastro</th><th>Perfil</th><th>Acesso</th></tr></thead><tbody>{directoryUsers.map((user) => <tr key={user.user_id}><td><strong>{user.full_name || "Sem nome informado"}</strong><small>{user.user_id}</small></td><td><a href={`mailto:${user.email}`}>{user.email}</a>{user.phone && <small>{user.phone}</small>}</td><td>{shortDateTime(user.created_at)}</td><td>{user.is_admin ? "Administrador" : "Cliente"}</td><td><button className="admin-secondary-button" type="button" onClick={() => void setUserRole(user, !user.is_admin)}>{user.is_admin ? "Remover acesso" : "Tornar administrador"}</button></td></tr>)}</tbody></table></div> : !customersError ? <div className="marketplace-admin-empty">As contas cadastradas aparecerão aqui.</div> : null}
+          {directoryLoading ? <div className="admin-loading-inline"><LoaderCircle className="spin" size={17} /> Carregando usuários...</div> : visibleDirectoryUsers.length ? <div className="marketplace-admin-table-wrap"><table className="marketplace-admin-table supplier-table"><thead><tr><th>Usuário</th><th>Contato</th><th>Cadastro</th><th>Perfil</th><th>Ações</th></tr></thead><tbody>{visibleDirectoryUsers.map((user) => <tr key={user.user_id}><td><strong>{user.full_name || "Sem nome informado"}</strong><small>{user.user_id}</small></td><td><a href={`mailto:${user.email}`}>{user.email}</a>{user.phone && <small>{user.phone}</small>}</td><td>{shortDateTime(user.created_at)}</td><td><span className={user.is_admin ? "user-role-badge admin" : "user-role-badge"}>{user.is_admin ? "Administrador" : "Cliente"}</span></td><td><div className="marketplace-product-actions"><button className="admin-secondary-button" type="button" onClick={() => { setEditingCustomer({ user_id: user.user_id, email: user.email, full_name: user.full_name, phone: user.phone, created_at: user.created_at, order_count: 0, purchase_total: 0, last_order_at: null }); setCustomerNameDraft(user.full_name); setCustomerPhoneDraft(user.phone); setCustomersError(""); }}><Pencil size={12} /> Editar</button><button className="admin-secondary-button" type="button" onClick={() => void setUserRole(user, !user.is_admin)}>{user.is_admin ? "Remover acesso" : "Tornar administrador"}</button><button className="icon-button icon-button-danger" type="button" aria-label={`Excluir usuário ${user.email}`} onClick={() => void deleteDirectoryUser(user)}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div> : !customersError ? <div className="marketplace-admin-empty">{userSearch ? `Nenhum usuário encontrado para “${userSearch}”.` : "As contas cadastradas aparecerão aqui."}</div> : null}
+        </div>
+      )}
+
+      {section === "coupons" && (
+        <div className="coupon-admin">
+          <div className="marketplace-admin-toolbar"><div><h2>Cupons e benefícios</h2><p>Crie descontos gerais ou exclusivos para um cliente. O cupom é validado no fechamento do pedido.</p></div><span className="supplier-count">{coupons.length} cupons</span></div>
+          <form className="marketplace-announcement-form coupon-form" onSubmit={(event) => void saveCoupon(event)}>
+            <div className="marketplace-announcement-form-heading"><i><TicketPercent size={16} /></i><div><strong>{editingCouponId ? "Editar cupom" : "Novo benefício"}</strong><small>Use um código simples para o cliente informar no pedido.</small></div></div>
+            <div className="coupon-form-grid">
+              <label>Código do cupom *<input value={couponForm.code} onChange={(event) => setCouponForm({ ...couponForm, code: event.target.value.toUpperCase().replace(/\s+/g, "-") })} maxLength={32} placeholder="BEMVINDO10" required /></label>
+              <label>Beneficiário<select value={couponForm.customer_id ?? ""} onChange={(event) => setCouponForm({ ...couponForm, customer_id: event.target.value || null })}><option value="">Todos os clientes</option>{directoryUsers.filter((user) => !user.is_admin).map((customer) => <option value={customer.user_id} key={customer.user_id}>{customer.full_name || customer.email || customer.phone}</option>)}</select></label>
+              <label>Tipo de desconto<select value={couponForm.discount_type} onChange={(event) => setCouponForm({ ...couponForm, discount_type: event.target.value as CouponForm["discount_type"] })}><option value="percent">Percentual (%)</option><option value="fixed">Valor fixo (R$)</option></select></label>
+              <label>Desconto *<input type="number" min="0.01" max={couponForm.discount_type === "percent" ? 100 : undefined} step="0.01" value={couponForm.discount_value} onChange={(event) => setCouponForm({ ...couponForm, discount_value: Number(event.target.value) })} required /></label>
+              <label>Pedido mínimo (R$)<input type="number" min="0" step="0.01" value={couponForm.minimum_order} onChange={(event) => setCouponForm({ ...couponForm, minimum_order: Number(event.target.value) })} /></label>
+              <label>Limite do desconto (R$)<input type="number" min="0" step="0.01" value={couponForm.max_discount ?? ""} onChange={(event) => setCouponForm({ ...couponForm, max_discount: event.target.value ? Number(event.target.value) : null })} placeholder="Sem limite" /></label>
+              <label>Válido a partir de *<input type="datetime-local" value={couponForm.starts_at} onChange={(event) => setCouponForm({ ...couponForm, starts_at: event.target.value })} required /></label>
+              <label>Válido até<input type="datetime-local" value={couponForm.expires_at ?? ""} onChange={(event) => setCouponForm({ ...couponForm, expires_at: event.target.value || null })} /></label>
+              <label>Usos totais<input type="number" min="1" step="1" value={couponForm.max_redemptions ?? ""} onChange={(event) => setCouponForm({ ...couponForm, max_redemptions: event.target.value ? Number(event.target.value) : null })} placeholder="Sem limite" /></label>
+              <label>Usos por cliente<input type="number" min="1" step="1" value={couponForm.per_customer_limit} onChange={(event) => setCouponForm({ ...couponForm, per_customer_limit: Number(event.target.value) })} required /></label>
+              <label className="coupon-description-field">Descrição<input value={couponForm.description} onChange={(event) => setCouponForm({ ...couponForm, description: event.target.value })} maxLength={240} placeholder="Ex.: Obrigado pela sua primeira compra" /></label>
+            </div>
+            <div className="supplier-form-footer"><label><input type="checkbox" checked={couponForm.is_active} onChange={(event) => setCouponForm({ ...couponForm, is_active: event.target.checked })} /> Cupom ativo</label><div>{editingCouponId && <button type="button" className="admin-secondary-button" onClick={() => { setEditingCouponId(null); setCouponForm(emptyCouponForm()); }}>Cancelar</button>}<button className="button button-dark" type="submit" disabled={couponSaving}>{couponSaving ? "Salvando..." : editingCouponId ? "Salvar cupom" : "Criar cupom"}</button></div></div>
+            {couponError && <div className="marketplace-admin-error" role="alert"><CircleAlert size={15} /> {couponError}</div>}
+          </form>
+          <label className="marketplace-admin-search"><Search size={15} aria-hidden="true" /><input type="search" value={couponSearch} onChange={(event) => setCouponSearch(event.target.value)} placeholder="Buscar por código, cliente ou descrição" aria-label="Buscar cupons" /><span>{visibleCoupons.length} de {coupons.length}</span></label>
+          {visibleCoupons.length ? (
+            <div className="marketplace-admin-table-wrap">
+              <table className="marketplace-admin-table coupon-table">
+                <thead><tr><th>Cupom</th><th>Beneficiário</th><th>Desconto</th><th>Validade</th><th>Utilizações</th><th>Status</th><th>Ações</th></tr></thead>
+                <tbody>{visibleCoupons.map((coupon) => {
+                  const owner = directoryUsers.find((customer) => customer.user_id === coupon.customer_id);
+                  const discountLabel = coupon.discount_type === "percent" ? `${coupon.discount_value}%` : currency(coupon.discount_value);
+                  const whatsappMessage = `Olá${owner?.full_name ? ` ${owner.full_name.split(" ")[0]}` : ""}! Você recebeu um benefício do Kit Feira: use o cupom ${coupon.code} para ganhar ${discountLabel} de desconto${coupon.expires_at ? ` até ${displayDate(coupon.expires_at)}` : ""}.`;
+                  return (
+                    <tr key={coupon.id}>
+                      <td><strong className="coupon-code">{coupon.code}</strong><small>{coupon.description || "Sem descrição"}</small></td>
+                      <td>{owner ? owner.full_name || owner.email || owner.phone : coupon.customer_id ? "Cliente removido" : "Todos os clientes"}</td>
+                      <td><strong>{discountLabel}</strong><small>Mínimo {currency(coupon.minimum_order)}{coupon.max_discount != null ? ` · máximo ${currency(coupon.max_discount)}` : ""}</small></td>
+                      <td>{displayDate(coupon.starts_at)}{coupon.expires_at ? <small>até {displayDate(coupon.expires_at)}</small> : <small>Sem vencimento</small>}</td>
+                      <td>{coupon.redemption_count}{coupon.max_redemptions != null ? ` / ${coupon.max_redemptions}` : ""}</td>
+                      <td><span className={coupon.is_active ? "coupon-status active" : "coupon-status"}>{coupon.is_active ? "Ativo" : "Pausado"}</span></td>
+                      <td><div className="marketplace-product-actions">
+                        {owner?.phone && <a className="admin-secondary-button benefit-button" href={`https://wa.me/${phoneDigits(owner.phone)}?text=${encodeURIComponent(whatsappMessage)}`} target="_blank" rel="noreferrer"><MessageCircle size={12} /> Enviar</a>}
+                        <button className="admin-secondary-button" type="button" onClick={() => editCoupon(coupon)}><Pencil size={12} /> Editar</button>
+                        <button className="icon-button icon-button-danger" type="button" onClick={() => void deleteCoupon(coupon)} aria-label={`Excluir cupom ${coupon.code}`}><Trash2 size={14} /></button>
+                      </div></td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table>
+            </div>
+          ) : !couponError ? <div className="marketplace-admin-empty">{couponSearch ? "Nenhum cupom encontrado." : "Seus cupons e benefícios aparecerão aqui."}</div> : null}
         </div>
       )}
 
@@ -1905,7 +2121,7 @@ export default function MarketplaceAdmin({
       {editingCustomer && (
         <div className="market-cost-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingCustomer(null); }}>
           <form className="market-cost-modal customer-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="customer-edit-title" onSubmit={(event) => { event.preventDefault(); void saveCustomerProfile(editingCustomer, customerNameDraft, customerPhoneDraft); }}>
-            <h2 id="customer-edit-title">Editar cliente</h2>
+            <h2 id="customer-edit-title">Editar {section === "users" ? "usuário" : "cliente"}</h2>
             <p>Atualize o nome e telefone que aparecem no cadastro da conta.</p>
             <label>Nome<input maxLength={120} value={customerNameDraft} onChange={(event) => setCustomerNameDraft(event.target.value)} /></label>
             <label>Telefone<input type="tel" inputMode="numeric" value={customerPhoneDraft} onChange={(event) => setCustomerPhoneDraft(event.target.value)} /></label>

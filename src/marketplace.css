@@ -544,7 +544,8 @@
   margin: auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 27px 30px 26px;
   border: 1px solid rgba(255,255,255,.72);
   border-radius: 22px;
@@ -552,6 +553,7 @@
   box-shadow: 0 25px 85px rgba(10, 20, 12, .28);
   animation: checkout-pop-in .32s cubic-bezier(.2,.8,.2,1) both;
 }
+.checkout-dialog::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 @supports (height: 100dvh) {
   .checkout-dialog { max-height: min(90dvh, 850px); }
@@ -677,6 +679,18 @@
   color: #73786a;
   font-size: 11px;
 }
+.checkout-coupon { margin: 14px 0 10px; padding: 13px; border: 1px solid #e6ebd9; border-radius: 13px; background: linear-gradient(125deg, #f7f9ee, #fff); }
+.checkout-coupon-heading { display: flex; align-items: center; gap: 9px; color: #7b8d4b; }
+.checkout-coupon-heading > div { display: flex; flex-direction: column; gap: 3px; }
+.checkout-coupon-heading strong { color: #3d4b36; font: 700 11px "Manrope", sans-serif; }
+.checkout-coupon-heading small { color: #888e7d; font-size: 8px; }
+.checkout-coupon-entry { display: flex; gap: 7px; margin-top: 10px; }
+.checkout-coupon-entry input { min-width: 0; flex: 1; height: 39px; padding: 0 10px; border: 1px solid #e1e6d7; border-radius: 8px; outline: 0; color: #3b4538; background: #fff; font: 600 10px "DM Sans", sans-serif; }
+.checkout-coupon-entry input:focus { border-color: #a4b66d; box-shadow: 0 0 0 3px #dce99445; }
+.checkout-coupon-entry button { min-width: 78px; min-height: 39px; padding: 0 12px; border: 0; border-radius: 8px; color: #fff; background: #31563c; font-size: 9px; font-weight: 800; cursor: pointer; }
+.checkout-coupon-entry button:disabled { opacity: .58; cursor: wait; }
+.checkout-coupon-applied { margin: 9px 0 0; display: flex; align-items: flex-start; gap: 6px; color: #52733f; font-size: 8px; line-height: 1.5; }
+.checkout-coupon-applied svg { flex: 0 0 auto; }
 
 .checkout-total strong { color: #2c4433; font: 800 19px "Manrope", sans-serif; }
 
@@ -1069,9 +1083,29 @@
 .marketplace-order-customer-link small { color: #8a8e83; font-size: 8px; }
 .marketplace-order-customer-link select:disabled { opacity: .65; }
 .marketplace-admin-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.marketplace-admin-search { width: min(100%, 460px); min-height: 42px; margin: 0 0 14px; padding: 0 12px; display: flex; align-items: center; gap: 10px; border: 1px solid #e5e9dc; border-radius: 12px; background: linear-gradient(135deg, #fff, #fbfcf8); color: #87955a; box-shadow: 0 7px 18px #2e452308; }
+.marketplace-admin-search:focus-within { border-color: #aebd7d; box-shadow: 0 0 0 3px #dce99438; }
+.marketplace-admin-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #3c4438; font: 500 11px "DM Sans", sans-serif; }
+.marketplace-admin-search input::placeholder { color: #a0a497; }
+.marketplace-admin-search > span { flex: 0 0 auto; color: #929789; font-size: 9px; }
+.user-role-badge, .coupon-status { display: inline-flex; min-height: 25px; align-items: center; padding: 0 9px; border: 1px solid #e5e8dc; border-radius: 20px; background: #f7f8f3; color: #70766b; font-size: 8px; font-weight: 800; white-space: nowrap; }
+.user-role-badge.admin { border-color: #d6e2af; background: #eff5df; color: #526c38; }
+.benefit-button { border-color: #e8d7b8; color: #8a6640; background: #fffaf1; }
+.benefit-button:hover { border-color: #d5b580; background: #fff4df; }
+.order-discount-note { color: #53713e !important; }
+.coupon-form { border-color: #e6e9d8; background: radial-gradient(circle at 100% 0, #f0f4df 0, #fff 34%); }
+.coupon-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 11px; }
+.coupon-form-grid label { min-width: 0; display: flex; flex-direction: column; gap: 6px; color: #59604f; font-size: 9px; font-weight: 700; }
+.coupon-form-grid input, .coupon-form-grid select { width: 100%; min-width: 0; height: 39px; padding: 0 10px; border: 1px solid #e3e7d9; border-radius: 9px; outline: 0; background: #fff; color: #394236; font: 500 10px "DM Sans", sans-serif; }
+.coupon-form-grid input:focus, .coupon-form-grid select:focus { border-color: #a4b66d; box-shadow: 0 0 0 3px #dce99445; }
+.coupon-description-field { grid-column: span 2; }
+.coupon-table { min-width: 900px; }
+.coupon-code { display: inline-flex; padding: 5px 8px; border: 1px dashed #b1c17e; border-radius: 7px; background: #f5f8e9; color: #415c37 !important; font-family: "DM Sans", sans-serif; letter-spacing: .6px; }
+.coupon-status.active { border-color: #d6e2af; background: #eff5df; color: #526c38; }
 .marketplace-admin-toolbar h2 { margin: 0 0 4px; color: #343a30; font: 700 16px "Manrope", sans-serif; }
 .marketplace-admin-toolbar p { margin: 0; color: #898d82; font-size: 10px; }
-.marketplace-admin-table-wrap { overflow-x: auto; border: 1px solid #e9eae2; border-radius: 11px; background: white; }
+.marketplace-admin-table-wrap { overflow-x: auto; border: 1px solid #e9eae2; border-radius: 11px; background: white; scrollbar-width: none; -ms-overflow-style: none; }
+.marketplace-admin-table-wrap::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .marketplace-admin-table { width: 100%; min-width: 690px; border-collapse: collapse; text-align: left; }
 .marketplace-admin-table th { height: 39px; padding: 0 12px; border-bottom: 1px solid #ebede5; background: #fafaf6; color: #85887d; font-size: 8px; letter-spacing: .7px; text-transform: uppercase; }
 .marketplace-admin-table td { padding: 11px 12px; border-bottom: 1px solid #f0f1eb; color: #777b70; font-size: 9px; vertical-align: middle; }
@@ -1320,6 +1354,7 @@
   .market-order-editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .marketplace-admin-tabs { grid-template-columns: 1fr; }
   .supplier-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .coupon-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {
@@ -1408,6 +1443,14 @@
   .marketplace-admin-overview-note > span { min-width: calc(100% - 35px); }
   .marketplace-admin-overview-note > button { margin-left: 25px; }
   .admin-overview-actions { flex-wrap: wrap; }
+  .marketplace-admin-toolbar { align-items: flex-start; flex-direction: column; }
+  .marketplace-admin-search { width: 100%; }
+  .coupon-form-grid { grid-template-columns: 1fr 1fr; gap: 9px; }
+  .coupon-description-field { grid-column: 1 / -1; }
+  .coupon-form .supplier-form-footer { align-items: stretch; flex-direction: column; }
+  .coupon-form .supplier-form-footer > div { width: 100%; flex-wrap: wrap; }
+  .coupon-form .supplier-form-footer button { flex: 1 1 150px; }
+  .customer-crm-table { min-width: 760px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

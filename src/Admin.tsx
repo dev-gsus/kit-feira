@@ -26,6 +26,7 @@ import {
   Trash2,
   TrendingDown,
   Truck,
+  TicketPercent,
   Trophy,
   Users,
   UserRound,
@@ -72,7 +73,7 @@ type DrawResult = {
   is_published: boolean;
 };
 
-type AdminTab = "overview" | "customers" | "products" | "suppliers" | "users" | "raffles" | "orders" | "participants" | "results" | "costs" | "announcements" | "wheel";
+type AdminTab = "overview" | "customers" | "products" | "suppliers" | "users" | "raffles" | "orders" | "participants" | "results" | "costs" | "announcements" | "wheel" | "coupons";
 type RaffleFilter = "active" | "paused" | "finished";
 
 type RaffleForm = {
@@ -814,9 +815,12 @@ function AdminApp() {
       { id: "participants", label: "Inscrições", icon: Users },
       { id: "results", label: "Resultados", icon: Trophy },
     ] },
+    { label: "Marketing", items: [
+      { id: "announcements", label: "Recados", icon: MessageCircle, section: "announcements" },
+      { id: "coupons", label: "Cupons", icon: TicketPercent, section: "coupons" },
+    ] },
     { label: "Outros", items: [
       { id: "costs", label: "Custos", icon: TrendingDown, section: "costs" },
-      { id: "announcements", label: "Recados", icon: MessageCircle, section: "announcements" },
       { id: "wheel", label: "Roleta", icon: Sparkles, section: "wheel" },
     ] },
   ];
@@ -1104,7 +1108,7 @@ function AdminApp() {
             </section>
           )}
 
-          {["customers", "products", "suppliers", "users", "orders", "costs", "announcements", "wheel"].includes(activeTab) && <MarketplaceAdmin initialSection={marketplaceSection} />}
+          {["customers", "products", "suppliers", "users", "orders", "costs", "announcements", "wheel", "coupons"].includes(activeTab) && <MarketplaceAdmin initialSection={marketplaceSection} />}
         </main>
       </div>
       <a className="admin-public-floating" href={appPath()}><ArrowLeft size={15} /> Site público</a>
