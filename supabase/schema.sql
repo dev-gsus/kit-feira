@@ -457,6 +457,23 @@ create table if not exists public.marketplace_announcements (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists public.marketplace_suppliers (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(btrim(name)) between 1 and 120),
+  contact_name text not null default '',
+  phone text not null default '',
+  email text not null default '',
+  categories text not null default '',
+  notes text not null default '',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (char_length(contact_name) <= 120),
+  check (char_length(phone) <= 30),
+  check (char_length(email) <= 254),
+  check (char_length(categories) <= 300)
+);
+
 create index if not exists marketplace_announcements_active_created_idx
   on public.marketplace_announcements (created_at desc)
   where is_active;
@@ -466,6 +483,7 @@ alter table public.marketplace_orders enable row level security;
 alter table public.marketplace_order_items enable row level security;
 alter table public.purchase_costs enable row level security;
 alter table public.marketplace_announcements enable row level security;
+alter table public.marketplace_suppliers enable row level security;
 
 drop policy if exists "Anyone can view active marketplace kits" on public.marketplace_kits;
 create policy "Anyone can view active marketplace kits"
@@ -516,6 +534,12 @@ create policy "Admins can manage marketplace announcements"
   using (public.is_feira_admin())
   with check (public.is_feira_admin());
 
+drop policy if exists "Admins can manage marketplace suppliers" on public.marketplace_suppliers;
+create policy "Admins can manage marketplace suppliers"
+  on public.marketplace_suppliers for all to authenticated
+  using (public.is_feira_admin())
+  with check (public.is_feira_admin());
+
 grant select on public.marketplace_kits to anon, authenticated;
 grant insert, update, delete on public.marketplace_kits to authenticated;
 grant select, update on public.marketplace_orders to authenticated;
@@ -523,6 +547,7 @@ grant select, insert, update, delete on public.marketplace_order_items to authen
 grant select on public.purchase_costs to authenticated;
 grant select on public.marketplace_announcements to anon, authenticated;
 grant insert, update on public.marketplace_announcements to authenticated;
+grant select, insert, update, delete on public.marketplace_suppliers to authenticated;
 
 create or replace function public.admin_update_marketplace_order(
   p_order_id uuid,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+﻿import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowDownRight,
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "./lib/supabase";
+import { appPath } from "./lib/routes";
 import "./marketplace.css";
 
 type AdminKit = {
@@ -153,6 +154,29 @@ type CustomerSummary = {
   last_order_at: string | null;
 };
 
+type AdminDirectoryUser = {
+  user_id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  created_at: string;
+  is_admin: boolean;
+};
+
+type Supplier = {
+  id: string;
+  name: string;
+  contact_name: string;
+  phone: string;
+  email: string;
+  categories: string;
+  notes: string;
+  is_active: boolean;
+  created_at: string;
+};
+
+type SupplierForm = Omit<Supplier, "id" | "created_at">;
+
 type KitForm = {
   name: string;
   description: string;
@@ -202,16 +226,30 @@ type AnnouncementForm = {
   unit: string;
 };
 
-type AdminSection = "overview" | "kits" | "orders" | "customers" | "announcements" | "costs" | "wheel";
+type AdminSection = "overview" | "kits" | "orders" | "customers" | "suppliers" | "users" | "announcements" | "costs" | "wheel";
+export type MarketplaceAdminSection = AdminSection;
 type MarketplaceAdminProps = {
   compact?: boolean;
   onOpenStore?: () => void;
+  initialSection?: AdminSection;
 };
 
 const paymentLabels: Record<string, string> = {
   pix: "Pix",
   cash_on_delivery: "Dinheiro na entrega",
   card_on_delivery: "Cartão na entrega",
+};
+
+const sectionHeading: Record<AdminSection, { title: string; description: string }> = {
+  overview: { title: "Marketplace Kit Feira", description: "Resumo da loja e da operação." },
+  kits: { title: "Produtos e kits", description: "Cadastre, edite, publique ou oculte o que aparece na loja." },
+  orders: { title: "Pedidos", description: "Consulte e atualize clientes, itens, entrega, pagamento e status." },
+  customers: { title: "Clientes", description: "Consulte e edite os cadastros de clientes e o histórico de compras." },
+  suppliers: { title: "Fornecedores", description: "Cadastre e organize seus parceiros de compra." },
+  users: { title: "Usuários e acessos", description: "Consulte as contas e gerencie quais podem administrar o painel." },
+  announcements: { title: "Recados da feira", description: "Crie e publique chamadas de preço na loja." },
+  costs: { title: "Custos de compra", description: "Registre compras e compare o preço dos insumos." },
+  wheel: { title: "Roleta da sorte", description: "Cadastre prêmios e as chances relativas de cada um." },
 };
 
 const orderStatuses: MarketplaceOrder["status"][] = [
@@ -362,8 +400,9 @@ function databaseError(message: string, code?: string) {
 export default function MarketplaceAdmin({
   compact = false,
   onOpenStore,
+  initialSection = "overview",
 }: MarketplaceAdminProps = {}) {
-  const [section, setSection] = useState<AdminSection>("overview");
+  const [section, setSection] = useState<AdminSection>(initialSection);
   const [kits, setKits] = useState<AdminKit[]>([]);
   const [orders, setOrders] = useState<MarketplaceOrder[]>([]);
   const [costs, setCosts] = useState<PurchaseCost[]>([]);
@@ -384,6 +423,16 @@ export default function MarketplaceAdmin({
   const [editingOrder, setEditingOrder] = useState<MarketplaceOrder | null>(null);
   const [orderDraft, setOrderDraft] = useState<OrderEditorDraft | null>(null);
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
+  const [editingCustomer, setEditingCustomer] = useState<CustomerSummary | null>(null);
+  const [customerNameDraft, setCustomerNameDraft] = useState("");
+  const [customerPhoneDraft, setCustomerPhoneDraft] = useState("");
+  const [directoryUsers, setDirectoryUsers] = useState<AdminDirectoryUser[]>([]);
+  const [directoryLoading, setDirectoryLoading] = useState(false);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [supplierForm, setSupplierForm] = useState<SupplierForm>({ name: "", contact_name: "", phone: "", email: "", categories: "", notes: "", is_active: true });
+  const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
+  const [savingSupplier, setSavingSupplier] = useState(false);
+  const [supplierError, setSupplierError] = useState("");
   const [customersLoading, setCustomersLoading] = useState(false);
   const [customersError, setCustomersError] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
@@ -397,6 +446,10 @@ export default function MarketplaceAdmin({
   const [wheelPrizes, setWheelPrizes] = useState<{ id: string; label: string; weight: number; is_active: boolean }[]>([]);
   const [wheelPrizeLabel, setWheelPrizeLabel] = useState("");
   const [wheelPrizeWeight, setWheelPrizeWeight] = useState("1");
+
+  useEffect(() => {
+    if (!compact) setSection(initialSection);
+  }, [compact, initialSection]);
 
   const recentOrders = useMemo(() => orders.slice(0, 5), [orders]);
   const visibleCustomers = useMemo(() => {
@@ -451,27 +504,17 @@ export default function MarketplaceAdmin({
       supabase.rpc("admin_marketplace_dashboard"),
     ]);
 
-    const initialError =
-      kitResult.error ??
-      recentOrderResult.error ??
-      unlinkedOrderResult.error ??
-      costResult.error ??
-      summaryResult.error ??
-      dashboardResult.error;
-    if (initialError) {
-      setError(
-        dashboardResult.error && ["PGRST202", "PGRST204", "PGRST205"].includes(dashboardResult.error.code ?? "")
-          ? "Aplique supabase/migrations/20261123_admin_dashboard_required_login.sql no Supabase para habilitar o dashboard."
-          : databaseError(initialError.message, initialError.code),
-      );
-      setLoading(false);
-      return;
+    const dataErrors: string[] = [];
+    if (kitResult.error) dataErrors.push(`Não foi possível carregar produtos: ${kitResult.error.message}`);
+    else setKits((kitResult.data ?? []) as AdminKit[]);
+    for (const result of [recentOrderResult, unlinkedOrderResult, costResult, summaryResult, dashboardResult]) {
+      if (!result.error) continue;
+      dataErrors.push(dashboardResult.error && ["PGRST202", "PGRST204", "PGRST205"].includes(dashboardResult.error.code ?? "")
+        ? "Aplique supabase/migrations/20261123_admin_dashboard_required_login.sql para habilitar o resumo do painel."
+        : result.error.message);
     }
-
     if (!isMarketplaceDashboard(dashboardResult.data)) {
-      setError("O dashboard recebeu dados em um formato inesperado. Tente atualizar a página.");
-      setLoading(false);
-      return;
+      dataErrors.push("O dashboard não retornou os dados esperados. As listas de cadastros continuam disponíveis.");
     }
 
     const orderMap = new Map<string, Omit<MarketplaceOrder, "items">>();
@@ -487,12 +530,8 @@ export default function MarketplaceAdmin({
         .from("marketplace_order_items")
         .select("id, order_id, kit_id, kit_name, quantity, unit_label, unit_price, line_total")
         .in("order_id", nextOrders.map((order) => order.id));
-      if (itemError) {
-        setError(`Não foi possível carregar os itens dos pedidos: ${itemError.message}`);
-        setLoading(false);
-        return;
-      }
-      orderItems = (data ?? []) as OrderItem[];
+      if (itemError) dataErrors.push(`Não foi possível carregar os itens dos pedidos: ${itemError.message}`);
+      else orderItems = (data ?? []) as OrderItem[];
     }
 
     const itemsByOrder = new Map<string, OrderItem[]>();
@@ -504,7 +543,6 @@ export default function MarketplaceAdmin({
     }
     const summaryData = summaryResult.data;
     const summaryRow = Array.isArray(summaryData) ? summaryData[0] : summaryData;
-    setKits((kitResult.data ?? []) as AdminKit[]);
     setOrders(
       nextOrders.map((order) => ({
         ...order,
@@ -512,7 +550,7 @@ export default function MarketplaceAdmin({
       })),
     );
     setCosts((costResult.data ?? []) as PurchaseCost[]);
-    setDashboard(dashboardResult.data);
+    if (isMarketplaceDashboard(dashboardResult.data)) setDashboard(dashboardResult.data);
     setSummary(
       summaryRow
         ? (summaryRow as MarketplaceSummary)
@@ -525,6 +563,7 @@ export default function MarketplaceAdmin({
             today_orders: 0,
           },
     );
+    setError(dataErrors[0] ?? "");
     setLoading(false);
   }
 
@@ -539,6 +578,88 @@ export default function MarketplaceAdmin({
       else setWheelPrizes((data ?? []) as typeof wheelPrizes);
     });
   }, [section]);
+
+  useEffect(() => {
+    if (!supabase || section !== "suppliers") return;
+    let active = true;
+    setSupplierError("");
+    void supabase.from("marketplace_suppliers").select("id, name, contact_name, phone, email, categories, notes, is_active, created_at").order("name", { ascending: true }).then(({ data, error: loadError }) => {
+      if (!active) return;
+      if (loadError) setSupplierError(`Não foi possível carregar os fornecedores: ${loadError.message}`);
+      else setSuppliers((data ?? []) as Supplier[]);
+    });
+    return () => { active = false; };
+  }, [section]);
+
+  useEffect(() => {
+    if (!supabase || section !== "users") return;
+    let active = true;
+    setDirectoryLoading(true);
+    setCustomersError("");
+    void supabase.rpc("admin_list_users").then(({ data, error: loadError }) => {
+      if (!active) return;
+      if (loadError) setCustomersError(`Não foi possível carregar os usuários. Aplique supabase/migrations/20261130_admin_catalog_crud.sql: ${loadError.message}`);
+      else setDirectoryUsers((data ?? []) as AdminDirectoryUser[]);
+      setDirectoryLoading(false);
+    });
+    return () => { active = false; };
+  }, [section, customerReload]);
+
+  async function saveSupplier(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    setSavingSupplier(true);
+    setSupplierError("");
+    const values = {
+      name: supplierForm.name.trim(),
+      contact_name: supplierForm.contact_name.trim(),
+      phone: supplierForm.phone.trim(),
+      email: supplierForm.email.trim().toLowerCase(),
+      categories: supplierForm.categories.trim(),
+      notes: supplierForm.notes.trim(),
+      is_active: supplierForm.is_active,
+      updated_at: new Date().toISOString(),
+    };
+    const result = editingSupplierId
+      ? await supabase.from("marketplace_suppliers").update(values).eq("id", editingSupplierId).select("id, name, contact_name, phone, email, categories, notes, is_active, created_at").single()
+      : await supabase.from("marketplace_suppliers").insert(values).select("id, name, contact_name, phone, email, categories, notes, is_active, created_at").single();
+    setSavingSupplier(false);
+    if (result.error) { setSupplierError(`Não foi possível salvar o fornecedor: ${result.error.message}`); return; }
+    setSuppliers((current) => [...current.filter((supplier) => supplier.id !== result.data.id), result.data as Supplier].sort((left, right) => left.name.localeCompare(right.name, "pt-BR")));
+    setSupplierForm({ name: "", contact_name: "", phone: "", email: "", categories: "", notes: "", is_active: true });
+    setEditingSupplierId(null);
+    setNotice(editingSupplierId ? "Fornecedor atualizado." : "Fornecedor cadastrado.");
+  }
+
+  async function deleteSupplier(supplier: Supplier) {
+    if (!supabase || !window.confirm(`Excluir o fornecedor “${supplier.name}”?`)) return;
+    const { error: deleteError } = await supabase.from("marketplace_suppliers").delete().eq("id", supplier.id);
+    if (deleteError) { setSupplierError(`Não foi possível excluir o fornecedor: ${deleteError.message}`); return; }
+    setSuppliers((current) => current.filter((item) => item.id !== supplier.id));
+    setNotice(`Fornecedor “${supplier.name}” excluído.`);
+  }
+
+  async function setUserRole(user: AdminDirectoryUser, isAdmin: boolean) {
+    if (!supabase) return;
+    setCustomersError("");
+    const { error: roleError } = await supabase.rpc("admin_set_user_role", { p_user_id: user.user_id, p_is_admin: isAdmin });
+    if (roleError) { setCustomersError(`Não foi possível alterar o acesso: ${roleError.message}`); return; }
+    setDirectoryUsers((current) => current.map((item) => item.user_id === user.user_id ? { ...item, is_admin: isAdmin } : item));
+    setNotice(isAdmin ? `${user.email} agora é administrador.` : `Acesso administrativo removido de ${user.email}.`);
+  }
+
+  async function saveCustomerProfile(customer: CustomerSummary, fullName: string, phone: string) {
+    if (!supabase) return;
+    const { error: saveError } = await supabase.rpc("admin_update_customer_profile", {
+      p_user_id: customer.user_id,
+      p_full_name: fullName.trim(),
+      p_phone: phone.replace(/\D/g, ""),
+    });
+    if (saveError) { setCustomersError(`Não foi possível atualizar o cliente: ${saveError.message}`); return; }
+    setNotice(`Cadastro de ${fullName.trim() || customer.email} atualizado.`);
+    setEditingCustomer(null);
+    setCustomerReload((current) => current + 1);
+  }
 
   async function addWheelPrize(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1066,8 +1187,8 @@ export default function MarketplaceAdmin({
         <div className="admin-page-heading">
           <div>
             <span className="admin-kicker">LOJA E OPERAÇÃO</span>
-            <h1>Marketplace Kit Feira</h1>
-            <p>Cadastre produtos e kits, acompanhe pedidos e compare os preços de compra dos insumos.</p>
+            <h1>{sectionHeading[section].title}</h1>
+            <p>{sectionHeading[section].description}</p>
           </div>
           {section === "kits" && (
             <button
@@ -1078,35 +1199,6 @@ export default function MarketplaceAdmin({
               <Plus size={16} /> Novo produto
             </button>
           )}
-        </div>
-      )}
-
-      {!compact && !isProductEditorOpen && (
-        <div className="marketplace-admin-tabs" role="tablist" aria-label="Seções da loja">
-          {([
-            ["overview", "Visão geral"],
-            ["kits", "Produtos"],
-            ["orders", "Pedidos"],
-            ["customers", "Clientes"],
-            ["announcements", "Recados da feira"],
-            ["costs", "Custos de compra"],
-            ["wheel", "Prêmios da roleta"],
-          ] as const).map(([id, label]) => (
-            <button
-              className={section === id ? "marketplace-admin-tab selected" : "marketplace-admin-tab"}
-              type="button"
-              role="tab"
-              aria-selected={section === id}
-              key={id}
-              onClick={() => {
-                setSection(id);
-                setError("");
-                setNotice("");
-              }}
-            >
-              {label}
-            </button>
-          ))}
         </div>
       )}
 
@@ -1538,9 +1630,7 @@ export default function MarketplaceAdmin({
         <div>
           <div className="marketplace-admin-toolbar">
             <div><h2>Clientes Kit Feira</h2><p>Contas cadastradas, contato e histórico de compras.</p></div>
-            <button type="button" className="admin-link-button" onClick={() => setCustomerReload((current) => current + 1)}>
-              Atualizar lista <ArrowRight size={14} />
-            </button>
+            <div className="marketplace-product-actions"><a className="admin-secondary-button" href={appPath("login")} target="_blank" rel="noreferrer"><Plus size={13} /> Cadastrar conta</a><button type="button" className="admin-link-button" onClick={() => setCustomerReload((current) => current + 1)}>Atualizar lista <ArrowRight size={14} /></button></div>
           </div>
           <div className="customer-crm-stats">
             <article><Users size={17} /><span>Clientes cadastrados</span><strong>{customers.length}</strong></article>
@@ -1563,7 +1653,7 @@ export default function MarketplaceAdmin({
           ) : visibleCustomers.length ? (
             <div className="marketplace-admin-table-wrap">
               <table className="marketplace-admin-table customer-crm-table">
-                <thead><tr><th>Cliente</th><th>Contato</th><th>Cadastro</th><th>Pedidos</th><th>Total não cancelado</th><th>Último pedido</th></tr></thead>
+                <thead><tr><th>Cliente</th><th>Contato</th><th>Cadastro</th><th>Pedidos</th><th>Total não cancelado</th><th>Último pedido</th><th>Ações</th></tr></thead>
                 <tbody>
                   {visibleCustomers.map((customer) => (
                     <tr key={customer.user_id}>
@@ -1580,6 +1670,7 @@ export default function MarketplaceAdmin({
                       <td><strong>{customer.order_count}</strong></td>
                       <td><strong>{currency(customer.purchase_total)}</strong></td>
                       <td>{customer.last_order_at ? shortDateTime(customer.last_order_at) : "Ainda sem pedidos"}</td>
+                      <td><button className="admin-secondary-button" type="button" onClick={() => { setEditingCustomer(customer); setCustomerNameDraft(customer.full_name); setCustomerPhoneDraft(customer.phone); setCustomersError(""); }}><Pencil size={12} /> Editar</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -1592,6 +1683,34 @@ export default function MarketplaceAdmin({
                 : "Os clientes que criarem uma conta aparecerão aqui, junto ao histórico de compras."}
             </div>
           )}
+        </div>
+      )}
+
+      {section === "suppliers" && (
+        <div>
+          <div className="marketplace-admin-toolbar"><div><h2>Fornecedores</h2><p>Cadastre contatos e categorias para encontrar seus parceiros de compra.</p></div><span className="supplier-count">{suppliers.length} cadastrados</span></div>
+          <form className="marketplace-announcement-form supplier-editor" onSubmit={(event) => void saveSupplier(event)}>
+            <div className="marketplace-announcement-form-heading"><i><ShoppingBag size={16} /></i><div><strong>{editingSupplierId ? "Editar fornecedor" : "Novo fornecedor"}</strong><small>Nome e canais de contato ficam organizados nesta lista.</small></div></div>
+            <div className="supplier-form-grid">
+              <label>Empresa / fornecedor *<input value={supplierForm.name} onChange={(event) => setSupplierForm({ ...supplierForm, name: event.target.value })} maxLength={120} required /></label>
+              <label>Contato<input value={supplierForm.contact_name} onChange={(event) => setSupplierForm({ ...supplierForm, contact_name: event.target.value })} maxLength={120} /></label>
+              <label>Telefone<input type="tel" value={supplierForm.phone} onChange={(event) => setSupplierForm({ ...supplierForm, phone: event.target.value })} maxLength={30} /></label>
+              <label>E-mail<input type="email" value={supplierForm.email} onChange={(event) => setSupplierForm({ ...supplierForm, email: event.target.value })} maxLength={254} /></label>
+              <label>Categorias / produtos<input value={supplierForm.categories} onChange={(event) => setSupplierForm({ ...supplierForm, categories: event.target.value })} maxLength={300} placeholder="Frutas, embalagens..." /></label>
+              <label>Observações<input value={supplierForm.notes} onChange={(event) => setSupplierForm({ ...supplierForm, notes: event.target.value })} /></label>
+            </div>
+            <div className="supplier-form-footer"><label><input type="checkbox" checked={supplierForm.is_active} onChange={(event) => setSupplierForm({ ...supplierForm, is_active: event.target.checked })} /> Ativo</label><div>{editingSupplierId && <button type="button" className="admin-secondary-button" onClick={() => { setEditingSupplierId(null); setSupplierForm({ name: "", contact_name: "", phone: "", email: "", categories: "", notes: "", is_active: true }); }}>Cancelar</button>}<button className="button button-dark" type="submit" disabled={savingSupplier}>{savingSupplier ? "Salvando..." : editingSupplierId ? "Salvar fornecedor" : "Cadastrar fornecedor"}</button></div></div>
+            {supplierError && <div className="marketplace-admin-error" role="alert"><CircleAlert size={15} /> {supplierError}</div>}
+          </form>
+          {suppliers.length ? <div className="marketplace-admin-table-wrap"><table className="marketplace-admin-table supplier-table"><thead><tr><th>Fornecedor</th><th>Contato</th><th>Categorias</th><th>Status</th><th>Ações</th></tr></thead><tbody>{suppliers.map((supplier) => <tr key={supplier.id}><td><strong>{supplier.name}</strong><small>{supplier.notes || "Sem observações"}</small></td><td>{supplier.contact_name && <strong>{supplier.contact_name}</strong>}{supplier.phone && <small>{supplier.phone}</small>}{supplier.email && <a href={`mailto:${supplier.email}`}>{supplier.email}</a>}</td><td>{supplier.categories || "—"}</td><td>{supplier.is_active ? "Ativo" : "Inativo"}</td><td><div className="marketplace-product-actions"><button className="admin-secondary-button" type="button" onClick={() => { setEditingSupplierId(supplier.id); setSupplierForm({ name: supplier.name, contact_name: supplier.contact_name, phone: supplier.phone, email: supplier.email, categories: supplier.categories, notes: supplier.notes, is_active: supplier.is_active }); }}><Pencil size={12} /> Editar</button><button className="icon-button icon-button-danger" type="button" onClick={() => void deleteSupplier(supplier)} aria-label={`Excluir ${supplier.name}`}><Trash2 size={14} /></button></div></td></tr>)}</tbody></table></div> : <div className="marketplace-admin-empty">Os fornecedores cadastrados aparecerão aqui.</div>}
+        </div>
+      )}
+
+      {section === "users" && (
+        <div>
+          <div className="marketplace-admin-toolbar"><div><h2>Usuários e acessos</h2><p>Clientes e administradores cadastrados no Authentication do Supabase.</p></div><a className="admin-secondary-button" href={appPath("login")} target="_blank" rel="noreferrer"><Plus size={13} /> Cadastrar conta</a></div>
+          {customersError && <div className="marketplace-admin-error"><CircleAlert size={15} /> {customersError}</div>}
+          {directoryLoading ? <div className="admin-loading-inline"><LoaderCircle className="spin" size={17} /> Carregando usuários...</div> : directoryUsers.length ? <div className="marketplace-admin-table-wrap"><table className="marketplace-admin-table supplier-table"><thead><tr><th>Usuário</th><th>Contato</th><th>Cadastro</th><th>Perfil</th><th>Acesso</th></tr></thead><tbody>{directoryUsers.map((user) => <tr key={user.user_id}><td><strong>{user.full_name || "Sem nome informado"}</strong><small>{user.user_id}</small></td><td><a href={`mailto:${user.email}`}>{user.email}</a>{user.phone && <small>{user.phone}</small>}</td><td>{shortDateTime(user.created_at)}</td><td>{user.is_admin ? "Administrador" : "Cliente"}</td><td><button className="admin-secondary-button" type="button" onClick={() => void setUserRole(user, !user.is_admin)}>{user.is_admin ? "Remover acesso" : "Tornar administrador"}</button></td></tr>)}</tbody></table></div> : !customersError ? <div className="marketplace-admin-empty">As contas cadastradas aparecerão aqui.</div> : null}
         </div>
       )}
 
@@ -1780,6 +1899,19 @@ export default function MarketplaceAdmin({
           ) : !loading ? (
             <div className="marketplace-admin-empty">O histórico de custos aparecerá aqui após o primeiro registro.</div>
           ) : null}
+        </div>
+      )}
+
+      {editingCustomer && (
+        <div className="market-cost-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingCustomer(null); }}>
+          <form className="market-cost-modal customer-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="customer-edit-title" onSubmit={(event) => { event.preventDefault(); void saveCustomerProfile(editingCustomer, customerNameDraft, customerPhoneDraft); }}>
+            <h2 id="customer-edit-title">Editar cliente</h2>
+            <p>Atualize o nome e telefone que aparecem no cadastro da conta.</p>
+            <label>Nome<input maxLength={120} value={customerNameDraft} onChange={(event) => setCustomerNameDraft(event.target.value)} /></label>
+            <label>Telefone<input type="tel" inputMode="numeric" value={customerPhoneDraft} onChange={(event) => setCustomerPhoneDraft(event.target.value)} /></label>
+            {customersError && <div className="marketplace-admin-error" role="alert"><CircleAlert size={15} /> {customersError}</div>}
+            <div className="market-order-editor-actions"><button className="admin-secondary-button" type="button" onClick={() => setEditingCustomer(null)}>Cancelar</button><button className="button button-dark" type="submit"><Check size={14} /> Salvar cadastro</button></div>
+          </form>
         </div>
       )}
 

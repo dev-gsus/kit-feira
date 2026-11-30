@@ -951,16 +951,17 @@
 
 .marketplace-admin { animation: store-card-enter .35s ease both; }
 .marketplace-admin-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
   margin: -7px 0 24px;
-  padding: 5px;
-  width: fit-content;
+  padding: 0;
+  width: 100%;
   max-width: 100%;
-  border-radius: 10px;
-  background: #eeefe8;
 }
+.marketplace-admin-tab-group { min-width: 0; padding: 7px; border-radius: 10px; background: #eeefe8; }
+.marketplace-admin-tab-group > span { display: block; margin: 0 6px 4px; color: #818679; font-size: 8px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; }
+.marketplace-admin-tab-group > div { display: flex; flex-wrap: wrap; gap: 3px; }
 
 .marketplace-admin-tab {
   min-height: 34px;
@@ -1270,6 +1271,20 @@
 .market-cost-comparison { padding: 12px; border-radius: 9px; background: #f7f8f2; color: #69705f; font-size: 9px; line-height: 1.8; }
 .market-cost-comparison strong { color: #3d4c37; }
 .market-cost-modal button { width: 100%; min-height: 40px; margin-top: 16px; border: 0; border-radius: 8px; background: #294536; color: white; font-size: 10px; font-weight: 700; cursor: pointer; }
+.customer-edit-dialog { text-align: left; }
+.customer-edit-dialog label { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; color: #62675b; font-size: 9px; font-weight: 700; }
+.customer-edit-dialog input { height: 39px; padding: 0 10px; border: 1px solid #e4e6dd; border-radius: 7px; background: #fdfdfa; color: #3e4438; font: 400 11px "DM Sans", sans-serif; }
+.customer-edit-dialog .market-order-editor-actions button { width: auto; margin: 0; }
+.supplier-count { color: #849054; font-size: 9px; font-weight: 700; }
+.supplier-editor { margin-bottom: 16px; }
+.supplier-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.supplier-form-grid label { min-width: 0; display: flex; flex-direction: column; gap: 5px; color: #62675b; font-size: 8px; font-weight: 700; }
+.supplier-form-grid input { min-width: 0; height: 36px; padding: 0 9px; border: 1px solid #e4e6dd; border-radius: 7px; background: #fdfdfa; color: #3e4438; font: 400 10px "DM Sans", sans-serif; }
+.supplier-form-footer { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.supplier-form-footer > label { display: inline-flex; align-items: center; gap: 6px; color: #60665a; font-size: 9px; }
+.supplier-form-footer > div { display: flex; gap: 7px; }
+.supplier-form-footer button { min-height: 36px; font-size: 9px; }
+.supplier-table { min-width: 750px; }
 
 .marketplace-order-edit { min-height: 29px; margin-top: 7px; padding: 0 8px; font-size: 8px; }
 .market-order-editor { width: min(100%, 860px); max-height: min(92vh, 920px); overflow: auto; padding: 23px; border: 1px solid rgba(255,255,255,.75); border-radius: 16px; background: #fff; box-shadow: 0 22px 65px rgba(10,20,12,.24); }
@@ -1303,6 +1318,8 @@
   .marketplace-dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .market-cost-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .market-order-editor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .marketplace-admin-tabs { grid-template-columns: 1fr; }
+  .supplier-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 640px) {

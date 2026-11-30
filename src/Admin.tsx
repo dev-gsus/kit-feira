@@ -15,20 +15,27 @@ import {
   LoaderCircle,
   LogOut,
   Menu,
+  MessageCircle,
   Pencil,
   Plus,
+  ReceiptText,
   Search,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
   Trash2,
+  TrendingDown,
+  Truck,
   Trophy,
   Users,
+  UserRound,
+  UserCog,
   X,
 } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import { appPath } from "./lib/routes";
 import { fruitKits } from "./lib/fruitKits";
-import MarketplaceAdmin from "./MarketplaceAdmin";
+import MarketplaceAdmin, { type MarketplaceAdminSection } from "./MarketplaceAdmin";
 import "./admin.css";
 
 type AdminRaffle = {
@@ -65,7 +72,7 @@ type DrawResult = {
   is_published: boolean;
 };
 
-type AdminTab = "overview" | "marketplace" | "raffles" | "participants" | "results";
+type AdminTab = "overview" | "customers" | "products" | "suppliers" | "users" | "raffles" | "orders" | "participants" | "results" | "costs" | "announcements" | "wheel";
 type RaffleFilter = "active" | "paused" | "finished";
 
 type RaffleForm = {
@@ -172,6 +179,7 @@ function AdminApp() {
   const [password, setPassword] = useState("");
   const [signingIn, setSigningIn] = useState(false);
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [marketplaceSection, setMarketplaceSection] = useState<MarketplaceAdminSection>("kits");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [raffles, setRaffles] = useState<AdminRaffle[]>([]);
   const [raffleFilter, setRaffleFilter] = useState<RaffleFilter>("active");
@@ -792,12 +800,25 @@ function AdminApp() {
     );
   }
 
-  const tabs: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
-    { id: "overview", label: "Visão geral", icon: LayoutDashboard },
-    { id: "marketplace", label: "Loja Kit Feira", icon: ShoppingBag },
-    { id: "raffles", label: "Sorteios", icon: Gift },
-    { id: "participants", label: "Inscrições", icon: Users },
-    { id: "results", label: "Resultados", icon: Trophy },
+  const tabs: { label: string; items: { id: AdminTab; label: string; icon: typeof LayoutDashboard; section?: MarketplaceAdminSection }[] }[] = [
+    { label: "Painel", items: [{ id: "overview", label: "Visão geral", icon: LayoutDashboard }] },
+    { label: "Cadastros", items: [
+      { id: "customers", label: "Clientes", icon: UserRound, section: "customers" },
+      { id: "products", label: "Produtos", icon: ShoppingBag, section: "kits" },
+      { id: "suppliers", label: "Fornecedores", icon: Truck, section: "suppliers" },
+      { id: "users", label: "Usuários", icon: UserCog, section: "users" },
+      { id: "raffles", label: "Sorteios", icon: Gift },
+    ] },
+    { label: "Operação", items: [
+      { id: "orders", label: "Pedidos", icon: ReceiptText, section: "orders" },
+      { id: "participants", label: "Inscrições", icon: Users },
+      { id: "results", label: "Resultados", icon: Trophy },
+    ] },
+    { label: "Outros", items: [
+      { id: "costs", label: "Custos", icon: TrendingDown, section: "costs" },
+      { id: "announcements", label: "Recados", icon: MessageCircle, section: "announcements" },
+      { id: "wheel", label: "Roleta", icon: Sparkles, section: "wheel" },
+    ] },
   ];
 
   return (
@@ -806,16 +827,21 @@ function AdminApp() {
         <div className="admin-sidebar-brand"><AdminBrand /><button type="button" className="sidebar-close" onClick={() => setMobileNavOpen(false)} aria-label="Fechar menu"><X size={20} /></button></div>
         <div className="sidebar-label">ADMINISTRAÇÃO</div>
         <nav className="admin-nav" aria-label="Navegação do painel">
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <button
-              className={activeTab === id ? "admin-nav-item active" : "admin-nav-item"}
-              type="button"
-              key={id}
-              onClick={() => { setActiveTab(id); setMobileNavOpen(false); setNotice(""); }}
-            >
-              <Icon size={18} /> {label}
-              {id === "raffles" && <span className="nav-count">{raffles.length}</span>}
-            </button>
+          {tabs.map((group) => (
+            <div className="admin-nav-group" key={group.label}>
+              <span>{group.label}</span>
+              {group.items.map(({ id, label, icon: Icon, section }) => (
+                <button
+                  className={activeTab === id ? "admin-nav-item active" : "admin-nav-item"}
+                  type="button"
+                  key={id}
+                  onClick={() => { if (section) setMarketplaceSection(section); setActiveTab(id); setMobileNavOpen(false); setNotice(""); }}
+                >
+                  <Icon size={17} /> {label}
+                  {id === "raffles" && <span className="nav-count">{raffles.length}</span>}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="admin-sidebar-bottom">
@@ -849,11 +875,11 @@ function AdminApp() {
               <div className="admin-page-heading">
                 <div><span className="admin-kicker">SEU ESPAÇO DE CONTROLE</span><h1>Olá, vamos <span>cuidar da loja?</span></h1><p>Acompanhe kits, pedidos, custos de compra e sorteios em um só lugar.</p></div>
                 <div className="admin-overview-actions">
-                  <button className="admin-secondary-button" type="button" onClick={() => setActiveTab("marketplace")}><ShoppingBag size={15} /> Abrir loja</button>
+                  <button className="admin-secondary-button" type="button" onClick={() => { setMarketplaceSection("kits"); setActiveTab("products"); }}><ShoppingBag size={15} /> Abrir produtos</button>
                   <button className="button button-dark" type="button" onClick={startNewRaffle}><Plus size={17} /> Criar sorteio</button>
                 </div>
               </div>
-              <MarketplaceAdmin compact onOpenStore={() => setActiveTab("marketplace")} />
+              <MarketplaceAdmin compact onOpenStore={() => { setMarketplaceSection("orders"); setActiveTab("orders"); }} />
               <div className="admin-stat-grid">
                 <article className="admin-stat-card"><span className="stat-icon"><Gift size={18} /></span><small>SORTEIOS CADASTRADOS</small><strong>{raffles.length}</strong><span>no total</span></article>
                 <article className="admin-stat-card"><span className="stat-icon"><Users size={18} /></span><small>INSCRIÇÕES RECEBIDAS</small><strong>{registrationCount}</strong><span>em todos os sorteios</span></article>
@@ -1078,7 +1104,7 @@ function AdminApp() {
             </section>
           )}
 
-          {activeTab === "marketplace" && <MarketplaceAdmin />}
+          {["customers", "products", "suppliers", "users", "orders", "costs", "announcements", "wheel"].includes(activeTab) && <MarketplaceAdmin initialSection={marketplaceSection} />}
         </main>
       </div>
       <a className="admin-public-floating" href={appPath()}><ArrowLeft size={15} /> Site público</a>
